@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rifeirinho App: versão de teste</title>
+<meta name="claude:search" content="Versão de teste do aplicativo Rifeirinho para vendedores ambulantes: entrar com PIN, cadastrar clientes por rota, registrar vendas, cobrar pendências e anotar compras. Visual verde, pensado para celular.">
+<style>
+:root{--bg:#f1f7f3;--card:#fff;--ink:#0c2318;--mute:#546a5e;--line:#d5e5dc;--green:#0f7a46;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#07140e;--card:#0e2318;--ink:#eaf6ef;--mute:#9fbaac;--line:#234432;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#07140e;--card:#0e2318;--ink:#eaf6ef;--mute:#9fbaac;--line:#234432;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{width:min(620px,100% - 28px);margin:auto;padding:20px 0 40px;display:grid;gap:12px}
+h1{font-size:1.6rem}h2{font-size:1.15rem}
+input,select,button{font:inherit;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%}
+button{cursor:pointer;width:auto}
+.go{background:#0f7a46;border-color:#0f7a46;color:#fff;font-weight:600}
+form,.box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:grid;gap:10px}
+nav{display:flex;flex-wrap:wrap;gap:6px}
+nav [aria-current]{background:#0f7a46;color:#fff}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+small,p{color:var(--mute)}a{color:var(--green)}
+.hero{position:relative;overflow:hidden;border-radius:22px;padding:22px 20px 56px;color:#fff;background:radial-gradient(circle at 85% 10%,#198552,#082519 70%)}.hero small{color:#b9d8c7}.hero b{display:block;font-size:2.1rem}
+.hero svg{position:absolute;left:0;bottom:0;width:100%;height:52px}.hero path{fill:none;stroke:#8ee6a8;stroke-width:3;stroke-dasharray:4 10;animation:go 12s linear infinite}@keyframes go{to{stroke-dashoffset:-280}}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.bars{display:flex;align-items:flex-end;gap:8px;height:170px}.bars div{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:.7rem;color:var(--mute);min-width:0}.bars i{width:100%;border-radius:8px 8px 3px 3px;background:linear-gradient(#35c477,#0f7a46);transform-origin:bottom;animation:grow .8s both}@keyframes grow{from{transform:scaleY(0)}}
+.donut{width:130px;height:130px;transform:rotate(-90deg);fill:none;stroke-width:5}.donut circle+circle{stroke:#1faa63;animation:dash 1s ease-out}@keyframes dash{from{stroke-dasharray:0 100}}
+.meter{height:10px;border-radius:9px;background:var(--line);overflow:hidden}.meter i{display:block;height:100%;background:#1faa63;animation:wide .9s}@keyframes wide{from{width:0}}
+main>*{animation:up .4s both}@keyframes up{from{opacity:0;transform:translateY(14px)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:6px}.grid button{padding:10px 0}
+.grid .res{background:#f2c14e;color:#222}.grid .pen{background:#d9623b;color:#fff}.grid .pag{background:#0f7a46;color:#fff}.grid .sel{outline:3px solid #2f80ed}
+[hidden]{display:none!important}textarea{font:inherit}
+</style>
+</head>
+<body>
+<main id="m"></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+const KEY='rifeirinho-teste',M=document.getElementById('m');
+let d=null,user=false,tab='Painel',rid=null,open=null,pick=[],filtro='Todos',edit=null,ref=null,dl=null,ready=false,msg='',fila=Promise.resolve();
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const R=v=>(+v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const iso=(x=new Date())=>new Date(x-x.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const br=s=>s?s.split('-').reverse().join('/'):'sem data';
+const dias=s=>Math.round((new Date(s)-new Date(iso()))/864e5);
+const sum=(a,f=x=>x.v)=>a.reduce((t,x)=>t+f(x),0),cents=v=>Math.round(v*100)/100;
+function migra(o){if(!o)return o;const dt=s=>s&&s.includes('/')?s.split('/').reverse().join('-'):s||iso();
+ o.r??=[];o.log??=[];o.c=(o.c||[]).filter(x=>!x.ex);o.g=(o.g||[]).filter(x=>!x.ex).map(g=>({...g,data:dt(g.data),cat:g.cat||'Outros custos'}));
+ o.s=(o.s||[]).filter(x=>!x.ex).map(s=>s.pags?s:{...s,data:dt(s.data),nums:[],pags:s.pago?[{v:s.v,data:dt(s.data),forma:'Outros'}]:[]});return o}
+const cli=id=>d.c.find(c=>c.id==id)||{nome:'?',tel:'',rota:''};
+const pago=s=>cents(sum(s.pags)),vivas=()=>d.s.filter(s=>!s.cancel&&!s.res),falta=s=>cents(s.v-pago(s));
+const recebidos=()=>d.s.filter(s=>!s.cancel||!s.devolvido).flatMap(s=>s.pags);
+const sit=s=>s.cancel?'Cancelada':s.res?'Reservado':falta(s)<=0?'Quitado':s.venc&&dias(s.venc)<0?'Atrasado '+-dias(s.venc)+' dia(s)':pago(s)?'Parcial':'Em dia';
+const dono=(r,n)=>d.s.find(s=>s.r==r&&!s.cancel&&s.nums.includes(n));
+function commit(fn){return fila=fila.then(async()=>{try{
+ if(ref){const x=await ref.get();if(x.exists)d=migra(JSON.parse(x.data().j))}
+ const n=JSON.parse(JSON.stringify(d)),old=d;d=n;let t;try{t=fn(n)}catch(e){d=old;throw e}
+ if(t)n.log.push({t:new Date().toLocaleString('pt-BR'),txt:t});
+ if(ref)await ref.set({j:JSON.stringify(n)});try{localStorage.setItem(KEY,JSON.stringify(n))}catch(e){}msg=t||''
+ }catch(e){msg='Não salvo: '+e.message}view()})}
+const inp=(n,l,x='',req=true)=>`<input name="${n}" placeholder="${l}" aria-label="${l}" ${req?'required':''} ${x}>`;
+const sel=(n,a,l)=>`<select name="${n}" aria-label="${l}">${a.map(o=>`<option>${o}</option>`).join('')}</select>`;
+const FORMAS=['PIX','Dinheiro','Cartão','Transferência','Outros'];
+const card=h=>`<div class="box">${h}</div>`,kv=a=>`<div class="kpi">${a.map(([l,v])=>card(`<small>${l}</small><h2>${v}</h2>`)).join('')}</div>`;
+const bars=(t,a)=>{const m=Math.max(1,...a.map(x=>x[1]));return card(`<h2>${t}</h2><div class="bars">${a.map(([l,v])=>`<div title="${R(v)}"><span>${v?Math.round(v):''}</span><i style="height:${Math.max(0,v)/m*75}%"></i>${esc(l)}</div>`).join('')}</div>`)};
+const item=s=>card(`<div class="row"><b>${esc(cli(s.c).nome)}</b><b>${R(s.v)}</b></div><small>${esc(s.item)}${s.nums.length?': '+s.nums.join(', '):''}</small><div class="row"><small>${sit(s)}${s.res||s.cancel?'':', falta '+R(falta(s))}</small><button data-open="${s.id}">Abrir</button></div>`);
+const zap=s=>{let t=(cli(s.c).tel||'').replace(/\D/g,'');if(t.length<10)return'';if(t.length<12)t='55'+t;return`<a target="_blank" rel="noopener" href="https://wa.me/${t}?text=${encodeURIComponent(`Olá, tudo bem? Estou passando para lembrar que ainda consta um pagamento pendente referente aos números da rifa. O valor restante é de ${R(falta(s))}. Qualquer dúvida, estou à disposição!`)}">Cobrar no WhatsApp</a>`};
+const detalhe=s=>item(s).replace(/<button data-open.*?<\/button>/,'<button data-open="">Fechar</button>')+card(`<small>Compra ${br(s.data)}. Vencimento ${br(s.venc)}. ${s.cancel?'Motivo: '+esc(s.cancel):''}</small>${s.pags.map(p=>`<div class="row"><small>${br(p.data)}, ${p.forma}</small><b>${R(p.v)}</b></div>`).join('')}${s.cancel||s.res?'':zap(s)}`)+(s.cancel?'':(s.res?'<button class="go" data-conf>Confirmar venda</button>':falta(s)>0?`<form data-f="pay">${inp('v','Valor pago',`type="number" step="0.01" min="0.01" max="${falta(s)}" value="${falta(s)}"`)}${sel('forma',FORMAS,'Forma')}<button class="go">Registrar pagamento</button></form>`:'')+`<form data-f="x">${inp('motivo','Motivo do cancelamento')}${sel('dev',['Valor pago foi devolvido','Valor pago não foi devolvido'],'Devolução')}<button>Cancelar venda</button></form>`);
+const pages={
+Painel(){const v=vivas(),rec=sum(recebidos()),h=iso(),nums=sum(d.r,r=>+r.qtd),oc=d.s.filter(s=>!s.cancel),vend=sum(v,s=>s.nums.length),res=sum(oc.filter(s=>s.res),s=>s.nums.length),dev=v.filter(s=>falta(s)>0);
+ const per=(n,f)=>[...Array(n)].map((_,i)=>f(n-1-i)),pre=(a,p)=>sum(a.filter(x=>x.data.startsWith(p)));
+ const dia=per(7,i=>{const x=new Date();x.setDate(x.getDate()-i);return iso(x)}),mes=per(6,i=>{const x=new Date();x.setDate(1);x.setMonth(x.getMonth()-i);return iso(x).slice(0,7)});
+ const sem=per(4,i=>[i?'-'+i+' sem':'atual',sum(v.filter(s=>Math.floor(-dias(s.data)/7)==i))]);
+ const rank=d.c.map(c=>[c.nome.split(' ')[0],sum(v.filter(s=>s.c==c.id),pago)]).sort((a,b)=>b[1]-a[1]).slice(0,5);
+ return kv([['Faturamento',R(sum(v))],['Recebido',R(rec)],['A receber',R(sum(dev,falta))],['Lucro líquido',R(rec-sum(d.g))],['Rifas',d.r.length],['Disponíveis',nums-vend-res],['Vendidos',vend],['Reservados',res],['Clientes',d.c.length],['Inadimplentes',new Set(dev.filter(s=>s.venc&&dias(s.venc)<0).map(s=>s.c)).size],['Vendas hoje',R(pre(v,h))],['Vendas no mês',R(pre(v,h.slice(0,7)))]])
+ +bars('Faturamento por dia',dia.map(x=>[br(x).slice(0,5),pre(v,x)]))+bars('Por semana',sem)+bars('Por mês',mes.map(x=>[x.slice(5)+'/'+x.slice(2,4),pre(v,x)]))+bars('Vendido x recebido',[['Vendido',sum(v)],['Recebido',rec]])+bars('Lucro por mês',mes.map(x=>[x.slice(5),pre(recebidos(),x)-pre(d.g,x)]))+bars('Números: vendidos x disponíveis',[['Vendidos',vend],['Livres',nums-vend-res]])+bars('Clientes que mais pagam',rank)},
+Rifas(){const r=d.r.find(r=>r.id==rid)||d.r[0];const novo=`<details class="box"><summary>Cadastrar nova rifa</summary><form data-f="r">${inp('nome','Nome da rifa')}${inp('qtd','Quantidade de números','type="number" min="1" max="1000"')}${inp('preco','Preço por número','type="number" step="0.01" min="0.01"')}${inp('fim','Encerramento','type="date"')}${inp('aut','Nº da autorização SPA/MF','',false)}<button class="go">Salvar rifa</button></form></details>`;
+ if(!r)return novo;rid=r.id;
+ return novo+`<div class="row">${d.r.map(x=>`<button data-rifa="${x.id}">${x.id==r.id?'✓ ':''}${esc(x.nome)}</button>`).join('')}</div><small>${R(r.preco)} por número, encerra ${br(r.fim)}. ${r.aut?'Autorização '+esc(r.aut):'Sem autorização informada.'}</small>
+ <input data-q=".grid button" placeholder="Pesquisar número" aria-label="Pesquisar número">${sel('fs',['Todos','Disponível','Reservado','Pendente','Pago'],'Filtrar')}<div class="grid">${[...Array(+r.qtd)].map((_,i)=>{const n=i+1,s=dono(r.id,n),e=!s?'Disponível':s.res?'Reservado':falta(s)>0?'Pendente':'Pago';return`<button data-n="${n}" data-e="${e}" title="${e}${s?': '+esc(cli(s.c).nome):''}" class="${{Reservado:'res',Pendente:'pen',Pago:'pag'}[e]||''} ${pick.includes(n)?'sel':''}">${n}</button>`}).join('')}</div><small>Amarelo: reservado. Laranja: pendente. Verde: pago.</small>`
+ +(pick.length?(d.c.length?`<form data-f="s"><b>${pick.join(', ')}: ${R(pick.length*r.preco)}</b><select name="c" aria-label="Cliente">${d.c.map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select>${sel('tipo',['Venda','Reserva'],'Tipo')}<small>Data combinada para pagamento</small>${inp('venc','Vencimento','type="date"')}${inp('ent','Pago agora (R$)',`type="number" step="0.01" min="0" max="${pick.length*r.preco}"`,false)}${sel('forma',FORMAS,'Forma')}<button class="go">Confirmar</button></form>`:'<p>Cadastre um cliente na aba Clientes.</p>'):'')},
+Devendo(){const a=vivas().filter(s=>filtro=='Quitado'?falta(s)<=0:falta(s)>0&&(filtro=='Todos'||(filtro=='Parcial'?pago(s)>0:sit(s).startsWith(filtro))));
+ return kv([['Total das dívidas',R(sum(vivas(),falta))],['Vencem em 3 dias',vivas().filter(s=>falta(s)>0&&s.venc&&dias(s.venc)>=0&&dias(s.venc)<=3).length]])+`<nav>${['Todos','Em dia','Atrasado','Parcial','Quitado'].map(f=>`<button data-fil="${f}" ${f==filtro?'aria-current="true"':''}>${f}</button>`).join('')}</nav>`+(a.map(item).join('')||'<p>Nada neste filtro.</p>')},
+Vendas:()=>[...d.s].reverse().map(item).join('')||'<p>Venda números na aba Rifas.</p>',
+Clientes(){const c=d.c.find(c=>c.id==edit)||{};return`<form data-f="c">${[['nome','Nome completo',1],['tel','Telefone com DDD',1],['cpf','CPF (opcional)'],['end','Endereço'],['rota','Rota'],['obs','Observações']].map(([n,l,q])=>inp(n,l,`value="${esc(c[n])}"`,!!q)).join('')}<button class="go">${c.id?'Salvar alterações':'Cadastrar cliente'}</button></form><input data-q=".cl" placeholder="Pesquisar cliente" aria-label="Pesquisar cliente">`+d.c.map(c=>{const v=vivas().filter(s=>s.c==c.id);return`<details class="box cl"><summary>${esc(c.nome)}</summary><small>${esc([c.tel,c.cpf,c.end,c.rota,c.obs].filter(Boolean).join(' · '))}</small><small>Comprou ${R(sum(v))}, pagou ${R(sum(v,pago))}, deve ${R(sum(v,falta))}. Última compra: ${v.length?br(v.at(-1).data):'nenhuma'}</small>${c.end?`<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.end)}">Ver no mapa</a>`:''}<button data-edit="${c.id}">Editar</button></details>${v.length?'':''}`}).join('')},
+Financeiro:()=>kv([['Entradas',R(sum(recebidos()))],['Saídas',R(sum(d.g))],['Lucro líquido',R(sum(recebidos())-sum(d.g))],['A receber',R(sum(vivas(),falta))]])+`<form data-f="g">${inp('desc','Descrição')}${sel('cat',['Premiações','Divulgação','Publicidade','Taxas','Compras','Outros custos'],'Categoria')}${inp('v','Valor','type="number" step="0.01" min="0.01"')}<button class="go">Registrar despesa</button></form><form data-f="rel"><h2>Relatórios</h2>${sel('formato',['PDF','Excel'],'Formato')}${sel('tipo',['Vendas','Pagamentos','Inadimplência','Despesas','Clientes','Estoque'],'Relatório')}${inp('de','De','type="date"',false)}${inp('ate','Até','type="date"',false)}<button>Baixar</button></form>`+[...d.g].reverse().map(g=>card(`<div class="row"><span>${esc(g.desc)} (${g.cat}), ${br(g.data)}</span><b>${R(g.v)}</b></div>`)).join(''),
+'Histórico':()=>[...d.log].reverse().slice(0,200).map(l=>card(`<small>${l.t}</small>${esc(l.txt)}`)).join('')||'<p>Sem registros.</p>'};
+function view(){
+ if(!user){M.innerHTML=`<h1>Rifeirinho</h1><p>${d?'Olá, '+esc(d.nome)+'. Digite seu PIN.':'Crie seu acesso neste aparelho.'}</p><form data-f="login">${d?'':inp('nome','Seu nome')}${inp('pin','PIN de 4 números','type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"')}<button class="go">Entrar</button><small id="err" role="alert"></small></form><small>Versão de teste. Não use informações sensíveis.</small>`;return}
+ const dev=vivas().filter(s=>falta(s)>0&&s.venc&&dias(s.venc)<=3).length,fim=d.r.filter(r=>r.fim&&dias(r.fim)>=0&&dias(r.fim)<=3),pouco=d.r.filter(r=>d.s.filter(s=>s.r==r.id&&!s.cancel).reduce((t,s)=>t+s.nums.length,0)>=r.qtd*.9);
+ const s=d.s.find(s=>s.id==open);
+ M.innerHTML=`<div class="row"><h1>Olá, ${esc(d.nome)}</h1><button data-out>Sair</button></div><nav>${Object.keys(pages).map(k=>`<button data-tab="${k}" ${k==tab?'aria-current="page"':''}>${k}${k=='Devendo'&&dev?` (${dev})`:''}</button>`).join('')}</nav><small role="status">${esc(msg)} ${ref?'Sincronizado com sua conta.':'Salvo só neste aparelho.'}</small>${fim.map(r=>`<p>⏰ ${esc(r.nome)} encerra ${br(r.fim)}.</p>`).join('')}${pouco.map(r=>`<p>⚠️ ${esc(r.nome)}: números acabando.</p>`).join('')}${s?detalhe(s):pages[tab]()}`}
+function relatorio({tipo,de,ate}){const ok=x=>(!de||x>=de)&&(!ate||x<=ate);const vs=d.s.filter(s=>ok(s.data));
+ const t={Vendas:[['Data','Cliente','Item','Valor','Situação'],...vs.map(s=>[br(s.data),cli(s.c).nome,s.item+' '+s.nums.join(' '),s.v,sit(s)])],
+ Pagamentos:[['Data','Cliente','Forma','Valor','Situação da venda'],...d.s.flatMap(s=>s.pags.filter(p=>ok(p.data)).map(p=>[br(p.data),cli(s.c).nome,p.forma,p.v,s.cancel?(s.devolvido?'Devolvido':'Cancelada'):'Ativa']))],
+ 'Inadimplência':[['Cliente','Telefone','Vencimento','Falta'],...vs.filter(s=>!s.cancel&&!s.res&&falta(s)>0).map(s=>[cli(s.c).nome,cli(s.c).tel,br(s.venc),falta(s)])],
+ Despesas:[['Data','Categoria','Descrição','Valor'],...d.g.filter(g=>ok(g.data)).map(g=>[br(g.data),g.cat,g.desc,g.v])],
+ Clientes:[['Nome','Telefone','Endereço'],...d.c.map(c=>[c.nome,c.tel,c.end])],
+ Estoque:[['Rifa','Total','Ocupados'],...d.r.map(r=>[r.nome,r.qtd,sum(d.s.filter(s=>s.r==r.id&&!s.cancel),s=>s.nums.length)])]}[tipo];
+ return t}
+function arquivo(v){const t=relatorio(v);
+ if(v.formato=='Excel'){const w=XLSX.utils.book_new(),s=XLSX.utils.aoa_to_sheet(t);s['!cols']=t[0].map(()=>({wch:22}));XLSX.utils.book_append_sheet(w,s,v.tipo);return{filename:v.tipo+'.xlsx',data:new Blob([XLSX.write(w,{type:'array',bookType:'xlsx'})])}}
+ const p=new jspdf.jsPDF({orientation:'landscape'}),larg=269/t[0].length;let y=28;
+ p.setFontSize(16);p.text('Rifeirinho: '+v.tipo,14,16);p.setFontSize(9);
+ t.forEach((l,i)=>{const cel=l.map(x=>p.splitTextToSize(typeof x=='number'&&/Valor|Falta/.test(t[0][l.indexOf(x)])?x.toFixed(2).replace('.',','):String(x??''),larg-3)),alt=Math.max(...cel.map(c=>c.length))*4+3;
+  if(y+alt>200){p.addPage();y=16}p.setFont(undefined,i?'normal':'bold');cel.forEach((c,j)=>p.text(c,14+j*larg,y));y+=alt});
+ return{filename:v.tipo+'.pdf',data:p.output('blob')}}
+M.addEventListener('submit',e=>{e.preventDefault();const f=e.target.dataset.f,v=Object.fromEntries(new FormData(e.target)),id=Date.now();
+ if(f=='login'){if(!ready)return;if(!d){user=true;d=migra({nome:v.nome,pin:v.pin});commit(()=>'Acesso criado')}else if(v.pin!==d.pin){document.getElementById('err').textContent='PIN incorreto. Tente novamente.'}else{user=true;view()}return}
+ if(f=='rel'){const falhou=m=>{msg=m;view()};if(!dl)return falhou('Download indisponível aqui.');try{dl.save(arquivo(v)).catch(x=>{if(x.code!='declined')falhou('Não foi possível baixar o arquivo.')})}catch(x){falhou('Não foi possível gerar o arquivo.')}return}
+ if(f=='r')commit(d=>{d.r.push({...v,id,qtd:+v.qtd,preco:+v.preco});rid=id;pick=[];return'Rifa cadastrada: '+v.nome});
+ if(f=='c'){const at=edit;edit=null;commit(d=>{const c=d.c.find(c=>c.id==at);if(c){const antes=JSON.stringify(c);Object.assign(c,v);return'Cliente alterado. Antes: '+antes}d.c.push({id,...v});return'Cliente cadastrado: '+v.nome})}
+ if(f=='s'){const nums=[...pick],r=rid;pick=[];commit(d=>{if(nums.some(n=>dono(r,n)))throw Error('número já ocupado');const rf=d.r.find(x=>x.id==r),total=cents(nums.length*rf.preco),res=v.tipo=='Reserva',ent=res?0:+v.ent||0;if(ent>total)throw Error('pagamento maior que a compra');
+  d.s.push({id,r,c:+v.c,nums,item:rf.nome,v:total,res,data:iso(),venc:v.venc,pags:ent?[{v:ent,data:iso(),forma:v.forma}]:[]});return`${res?'Reserva':'Nova venda'}: ${nums.join(', ')} para ${cli(+v.c).nome}, ${R(total)}, pago ${R(ent)}`})}
+ const alvo=open;
+ if(f=='pay')commit(d=>{const s=d.s.find(s=>s.id==alvo),x=+v.v;if(s.cancel||x>falta(s))throw Error('valor maior que a dívida');s.pags.push({v:x,data:iso(),forma:v.forma});return`Pagamento recebido: ${R(x)} de ${cli(s.c).nome} (${v.forma})`});
+ if(f=='x')commit(d=>{const s=d.s.find(s=>s.id==alvo);s.cancel=v.motivo;s.devolvido=!v.dev.includes('não');return`Venda cancelada (${cli(s.c).nome}, ${R(s.v)}): ${v.motivo}. ${v.dev}`})});
+M.addEventListener('input',e=>{const q=e.target.dataset.q;if(q)M.querySelectorAll(q).forEach(x=>x.hidden=q=='.cl'?!x.textContent.toLowerCase().includes(e.target.value.toLowerCase()):!!e.target.value&&x.dataset.n!=e.target.value)});
+M.addEventListener('change',e=>{if(e.target.name=='fs')M.querySelectorAll('.grid button').forEach(b=>b.hidden=e.target.value!='Todos'&&b.dataset.e!=e.target.value)});
+M.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset;
+ if(k.tab){tab=k.tab;open=null;edit=null}else if('open' in k)open=k.open||null;else if(k.rifa){rid=+k.rifa;pick=[]}else if(k.fil)filtro=k.fil;else if(k.edit){edit=k.edit;scrollTo(0,0)}
+ else if(k.n){const n=+k.n,s=dono(rid,n);if(s)open=s.id;else pick=pick.includes(n)?pick.filter(x=>x!=n):[...pick,n]}
+ else if('conf' in k){const a=open;commit(d=>{const s=d.s.find(s=>s.id==a);s.res=false;s.data=iso();return'Reserva confirmada como venda: '+s.nums.join(', ')});return}
+ else if('out' in k)user=false;else return;view()});
+(async()=>{try{d=migra(JSON.parse(localStorage.getItem(KEY)))}catch(e){}
+ try{const C=window.claude;if(C){dl=await C.use('downloads');const db=await C.use('db'),u=await C.use('user');if(db&&u){const r=db.collection('data/users/'+await u.id()).doc('estado'),x=await r.get();ref=r;
+  if(x.exists)d=migra(JSON.parse(x.data().j));
+  r.onSnapshot(x=>{if(!x.exists)return;d=migra(JSON.parse(x.data().j));if(user&&!M.contains(document.activeElement?.closest('form')))view()})}}}catch(e){msg='Sincronização indisponível.'}
+ ready=true;view()})();
+view();
+</script>
+</body>
+</html>
